@@ -54,6 +54,10 @@ nixpkgs.config.allowUnfreePredicate = pkg:
   networking.hostName = "nick-dev-precision";
   networking.firewall.checkReversePath = "loose";
   networking.firewall.trustedInterfaces = [ "virbr0" "tailscale0" ];
+
+  networking.hosts = {
+    "129.81.175.117" = [ "labkeyprotofe" ];
+  };
 #  networking.mdns = true;
   
   services.udev.packages = with pkgs; [ gnome-settings-daemon ];
@@ -190,7 +194,38 @@ environment.sessionVariables = {
   samba
   pkgs.ngrok
   paraview
-  azure-cli
+
+  # libicu, for the Bicep CLI that azure-cli bundles. That binary is a
+  # self-contained .NET app which dlopen()s libicuuc at startup, and NixOS has
+  # no global library search path, so every `az bicep build` and `az bicep lint`
+  # died with "Couldn't find a valid ICU package installed on the system".
+  #
+  # PINNED TO 77 DELIBERATELY. Plain `icu` is 76.1 in this nixpkgs, and 76 is
+  # BELOW the probe range of the .NET runtime in azure-cli 2.86 — it fails
+  # exactly as if nothing were installed. Tested: 76.1 fails, 77.1 and 78.3
+  # work. If this breaks again after a nixpkgs bump, check this first.
+  icu77
+
+  # azure-cli, wrapped so that az can actually see the libicu above.
+  #
+  # The wrapper is scoped to az on purpose. Putting LD_LIBRARY_PATH in the
+  # global environment is the usual way this gets "fixed" and it is a bad trade
+  # on NixOS: every dynamically linked binary then picks up a library set it was
+  # not built against.
+  #
+  # The two obvious alternatives were both worse. The nixpkgs `bicep` package is
+  # 0.36 against the 0.48 that az bundles, too old for the 2025-08-01 resource
+  # types the tnbrc-pg-bicep templates declare. And
+  # DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 only silences the error, by dropping
+  # culture support instead of supplying it.
+  (symlinkJoin {
+    name = "azure-cli-icu";
+    paths = [ azure-cli ];
+    nativeBuildInputs = [ makeWrapper ];
+    postBuild = ''
+      wrapProgram $out/bin/az --prefix LD_LIBRARY_PATH : ${icu77}/lib
+    '';
+  })
  ];
 
   services.transmission.enable = true;

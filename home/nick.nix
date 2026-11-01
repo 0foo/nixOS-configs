@@ -33,6 +33,7 @@
     ffmpeg
     file
     gimp
+    graphviz
   ];
 
 
