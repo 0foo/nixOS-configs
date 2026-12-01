@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# touchpad-guard: control the touchpad-guardd daemon (no sudo needed for settings).
+set -euo pipefail
+CONFIG="${TOUCHPAD_GUARD_CONFIG:-/var/lib/touchpad-guard/config}"
+
+get() { sed -n "s/^$1=//p" "$CONFIG" 2>/dev/null | tail -n1; }
+set_kv() {
+  local tmp; tmp="$(mktemp "${CONFIG}.XXXXXX")"
+  { grep -v "^$1=" "$CONFIG" 2>/dev/null || true; echo "$1=$2"; } > "$tmp"
+  chmod 664 "$tmp"; mv -f "$tmp" "$CONFIG"
+}
+
+usage() {
+  cat <<USAGE
+usage: touchpad-guard <command>
+  status            show settings and daemon state
+  on | enable       block touchpad while typing
+  off | disable     never block the touchpad
+  toggle            flip on/off
+  timeout [SECS]    show or set seconds after last keypress (e.g. 0.8, 2)
+  match [REGEX]     show or set the touchpad device-name regex
+  logs              follow daemon logs
+USAGE
+}
+
+case "${1:-status}" in
+  status)
+    echo "enabled: $(get ENABLED)"
+    echo "timeout: $(get TIMEOUT)s"
+    echo "match:   $(get TOUCHPAD_MATCH)"
+    echo "daemon:  $(systemctl is-active touchpad-guard 2>/dev/null || true)" ;;
+  on|enable)   set_kv ENABLED 1; echo "touchpad-guard enabled" ;;
+  off|disable) set_kv ENABLED 0; echo "touchpad-guard disabled" ;;
+  toggle)      if [ "$(get ENABLED)" = 1 ]; then "$0" off; else "$0" on; fi ;;
+  timeout)
+    if [ $# -lt 2 ]; then echo "$(get TIMEOUT)"; exit 0; fi
+    [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "timeout must be a number of seconds" >&2; exit 1; }
+    set_kv TIMEOUT "$2"; echo "timeout set to ${2}s" ;;
+  match)
+    if [ $# -lt 2 ]; then echo "$(get TOUCHPAD_MATCH)"; exit 0; fi
+    set_kv TOUCHPAD_MATCH "$2"; echo "touchpad match set to '$2'" ;;
+  logs) exec journalctl -u touchpad-guard -f ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac

@@ -4,6 +4,7 @@
   imports = [
     ./hardware-configuration.nix
     ../../common/shared.nix
+    ./touchpad-guard.nix
   ];
 
 
